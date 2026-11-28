@@ -11,8 +11,9 @@ Update it when something changes.
 - **No server yet.** Every attempt so far has failed with Oracle's
   "Out of host capacity" (no free Ampere machines).
 - The workflow has run 110 times since 30 Oct. The capacity report works: in
-  run 110 all 303 reports said `OUT_OF_HOST_CAPACITY`. GitHub leaves gaps of
-  2 to 4.5 hours between runs, when nothing is tried.
+  run 110 all 303 reports said `OUT_OF_HOST_CAPACITY`. Until 28 Nov GitHub left
+  gaps of 2 to 4.5 hours between runs, when nothing was tried. Since 28 Nov each
+  run starts the next one itself, so there are no gaps.
 - On 22 Nov both accounts reported `OUT_OF_HOST_CAPACITY` for A1 at 2 / 12 and
   1 / 6 (checked in Oracle Cloud Shell). Neither region offers A2 or A4, so the
   "create A2, then change to A1" trick does not work here.
@@ -54,14 +55,14 @@ the stack again (Stack → Edit → upload the files).
 
 ## The retry workflow
 
-`.github/workflows/create-server.yml` asks Oracle's capacity report every minute
-if the stack's machine size (read from the stack variables) is available. It
+`.github/workflows/create-server.yml` asks Oracle's capacity report every
+5 minutes if the stack's machine size (read from the stack variables) is available. It
 starts an apply job on the stack at once when the report says `AVAILABLE`, and
-about every 5 minutes anyway, because the report may be wrong for Always Free.
+every 15 minutes anyway, because the report may be wrong for Always Free.
 It keeps going until a machine called `polku-brouter` exists. After that it only
 checks and exits; disable it then.
 
-Each minute the log shows `Capacity report: <status>`. `unknown` means the
+Every 5 minutes the log shows `Capacity report: <status>`. `unknown` means the
 report call failed, and the line then shows Oracle's error code.
 
 The workflow has one job per Oracle account (a matrix in the workflow file:
@@ -78,12 +79,15 @@ For the Milan account: the same names with the prefix `OCI2_` (for example
 
 GitHub's own schedule is unreliable (runs are often hours late or skipped),
 which is why the workflow loops inside the job instead of relying on cron alone.
-One run keeps trying for up to 5.5 hours (the job limit is 350 minutes). The
-cron entry (`*/5 * * * *`) only starts the next run. Runs go one at a time, so
-the next run waits until the current one ends.
+One run keeps trying for up to 5.5 hours (the job limit is 350 minutes). When
+it ends, the `restart` job starts the next run at once, unless the "Polku BRouter
+server created" issue exists. The hourly cron entry (`17 * * * *`) is only a
+backup. Runs go one at a time, so a new run waits until the current one ends.
+To stop the chain, cancel the running run. To stop it for good, disable the
+workflow (Actions → the workflow → ⋯ → Disable workflow).
 
 `TooManyRequests` (429) in the log means Oracle refused to start one apply job.
-The OCI CLI retries for about 90 seconds. The next try comes about 5 minutes
+The OCI CLI retries for about 90 seconds. The next try comes about 15 minutes
 later, or sooner if the capacity report says `AVAILABLE`. Nothing shows that the
 loop causes it, but the cause is not confirmed.
 
