@@ -56,13 +56,13 @@ the stack again (Stack → Edit → upload the files).
 ## The retry workflow
 
 `.github/workflows/create-server.yml` asks Oracle's capacity report every
-5 minutes if the stack's machine size (read from the stack variables) is available. It
+minute if the stack's machine size (read from the stack variables) is available. It
 starts an apply job on the stack at once when the report says `AVAILABLE`, and
 every 15 minutes anyway, because the report may be wrong for Always Free.
 It keeps going until a machine called `polku-brouter` exists. After that it only
 checks and exits; disable it then.
 
-Every 5 minutes the log shows `Capacity report: <status>`. `unknown` means the
+Every minute the log shows `Capacity report: <status>`. `unknown` means the
 report call failed, and the line then shows Oracle's error code.
 
 The workflow has one job per Oracle account (a matrix in the workflow file:
