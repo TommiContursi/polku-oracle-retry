@@ -6,23 +6,32 @@ so Polku does not depend on the per-IP limits of the public services.
 This README is the single place for the plan and the current state.
 Update it when something changes.
 
-## Current state (31 Oct 2026)
+## Current state (28 Nov 2026)
 
 - **No server yet.** Every attempt so far has failed with Oracle's
-  "Out of host capacity" (no free Ampere machines in Stockholm).
-- The workflow in this repo keeps retrying. When a server is created,
-  it opens an issue titled "Polku BRouter server created" with the address.
+  "Out of host capacity" (no free Ampere machines).
+- The workflow has run 110 times since 30 Oct. The capacity report works: in
+  run 110 all 303 reports said `OUT_OF_HOST_CAPACITY`. GitHub leaves gaps of
+  2 to 4.5 hours between runs, when nothing is tried.
+- On 22 Nov both accounts reported `OUT_OF_HOST_CAPACITY` for A1 at 2 / 12 and
+  1 / 6 (checked in Oracle Cloud Shell). Neither region offers A2 or A4, so the
+  "create A2, then change to A1" trick does not work here.
+- A second account in Milan is being set up. The workflow tries it as soon as
+  its stack OCID and secrets exist.
+- When a server is created, the workflow opens an issue titled
+  "Polku BRouter server created" with the address.
 
 ## What exists in Oracle
 
-| Thing | Value |
-|---|---|
-| Account (tenancy) | `tommicontursi`, home region `eu-stockholm-1` |
-| Network | VCN `polku-vcn`, subnet `public subnet-polku-vcn` |
-| Open ports | TCP 22, 80, 443 (default security list of `polku-vcn`) |
-| Resource Manager stack | `polku-brouter`, OCID `ocid1.ormstack.oc1.eu-stockholm-1.amaaaaaa77nokliaa6sixcsvscqg3iunqanhjxdngycopqfdt2hxewsqsxaq` |
+| Thing | Stockholm account | Milan account |
+|---|---|---|
+| Account (tenancy) | `tommicontursi`, home region `eu-stockholm-1` | `polku`, home region `eu-milan-1`, AD `TLLW:EU-MILAN-1-AD-1` |
+| Created | 30 Oct 2026 (trial ends about 29 Nov) | 22 Nov 2026 (trial ends about 22 Dec) |
+| Network | VCN `polku-vcn`, subnet `public subnet-polku-vcn` | not yet |
+| Open ports | TCP 22, 80, 443 (default security list of `polku-vcn`) | not yet |
+| Resource Manager stack | `polku-brouter`, OCID `ocid1.ormstack.oc1.eu-stockholm-1.amaaaaaa77nokliaa6sixcsvscqg3iunqanhjxdngycopqfdt2hxewsqsxaq` | not yet |
 
-Always Free resources can only be created in the home region (Stockholm).
+Always Free resources can only be created in each account's home region.
 
 ## What the stack creates
 
@@ -55,8 +64,17 @@ checks and exits; disable it then.
 Each minute the log shows `Capacity report: <status>`. `unknown` means the
 report call failed, and the line then shows Oracle's error code.
 
-Repository secrets it needs: `OCI_USER_OCID`, `OCI_FINGERPRINT`,
+The workflow has one job per Oracle account (a matrix in the workflow file:
+account, region, stack OCID, secret prefix). The jobs run at the same time.
+Before each try, a job checks for the "Polku BRouter server created" issue and
+stops if it exists, so only one server is ever made. To start again later,
+close and rename that issue. A job whose stack OCID or secrets are missing is
+skipped with a warning.
+
+Repository secrets for the Stockholm account: `OCI_USER_OCID`, `OCI_FINGERPRINT`,
 `OCI_TENANCY_OCID`, `OCI_PRIVATE_KEY` (the private .pem of an Oracle API key).
+For the Milan account: the same names with the prefix `OCI2_` (for example
+`OCI2_USER_OCID`). The Milan stack OCID goes into the matrix in the workflow file.
 
 GitHub's own schedule is unreliable (runs are often hours late or skipped),
 which is why the workflow loops inside the job instead of relying on cron alone.
@@ -82,6 +100,10 @@ loop causes it, but the cause is not confirmed.
    usually available within hours after the upgrade. Not done yet. If done, add a
    budget alert of 1 EUR (Billing → Budgets). It only sends an email; it does not
    stop charges. The upgrade may put a temporary hold on the card.
+5. **Two accounts, one server.** The retry covers the Stockholm and Milan
+   accounts, and stops when either one has a server. Oracle's Free Tier FAQ
+   allows one free account per person. If both accounts are Tommi's, Oracle can
+   close both.
 
 ## Not verified yet
 
