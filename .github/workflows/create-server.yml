@@ -2,20 +2,21 @@ name: Create Polku BRouter server
 
 # Oracle often has no free Ampere capacity. This tries two Oracle accounts at the
 # same time (Stockholm and Milan), one job each. Each job asks Oracle's capacity
-# report every minute and retries its polku-brouter stack at once when the report
-# says AVAILABLE, and about every 5 minutes anyway (the report may be wrong for
+# report every 5 minutes and retries its polku-brouter stack at once when the
+# report says AVAILABLE, and every 15 minutes anyway (the report may be wrong for
 # Always Free). Both jobs stop when either account has a server, so we get only
 # one. A new issue in this repo means the server was created.
 #
-# GitHub drops most scheduled runs (about 2 in 7 hours for */5), so the cadence
-# lives in a loop inside the job. The cron only starts a new loop after the
-# previous one ends; the concurrency group queues it until then.
+# GitHub drops many scheduled runs, so the cadence lives in a loop inside the
+# job, and the restart job starts the next run when this one ends. The hourly
+# cron is only a backup. Cancel a run to stop the chain; disable the workflow to
+# stop it for good.
 #
 # A job is skipped (with a warning) when its account has no stack OCID or secrets.
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -28,6 +29,7 @@ concurrency:
 
 env:
   OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
+  SUPPRESS_LABEL_WARNING: "True"
 
 jobs:
   apply:
@@ -104,7 +106,7 @@ jobs:
           echo "Capacity report for $ad: $shape"
 
           # 19800s plus one 900s apply wait and setup stays under timeout-minutes
-          last=-300
+          last=-900
           while [ "$SECONDS" -lt 19800 ]; do
             start=$SECONDS
             cap=$(oci compute compute-capacity-report create --no-retry --compartment-id "$OCI_TENANCY" \
@@ -112,7 +114,7 @@ jobs:
                   | jq -r '.data."shape-availabilities"[0]."availability-status" // "unknown"') || true
             echo "Capacity report: ${cap:-unknown $(grep -o '"code": "[A-Za-z]*"' cap.err | head -1)}"
 
-            if [ "$cap" = "AVAILABLE" ] || [ $((SECONDS - last)) -ge 300 ]; then
+            if [ "$cap" = "AVAILABLE" ] || [ $((SECONDS - last)) -ge 900 ]; then
               last=$SECONDS
               # Only one server in total: stop if the other account already made one
               if [ "$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search 'in:title "Polku BRouter server created"' --json number --jq length)" -gt 0 ] 2>/dev/null; then
@@ -144,6 +146,27 @@ jobs:
 
               echo "No server yet (job state: $state)." | tee -a "$GITHUB_STEP_SUMMARY"
             fi
-            wait=$((start + 60 - SECONDS))
+            wait=$((start + 300 - SECONDS))
             [ "$wait" -le 0 ] || sleep "$wait"
           done
+
+  restart:
+    needs: apply
+    # Not after a manual cancel, so cancelling a run stops the chain
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      issues: read
+    steps:
+      - name: Start the next run at once, unless a server exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search 'in:title "Polku BRouter server created"' --json number --jq length) || n=0
+          if [ "${n:-0}" = "0" ]; then
+            gh workflow run create-server.yml --repo "$GITHUB_REPOSITORY" --ref main
+            echo "Started the next run."
+          else
+            echo "A server exists. Not starting another run."
+          fi
