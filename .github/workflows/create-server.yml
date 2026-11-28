@@ -44,7 +44,7 @@ jobs:
             secret_prefix: OCI_
           - account: milan
             region: eu-milan-1
-            stack: "" # the Milan stack OCID goes here once the stack exists
+            stack: ocid1.ormstack.oc1.eu-milan-1.amaaaaaarhdwp5yaii7dyly2wipugoa5o657uuj7sanwqsbz4x76t77qcbaa
             secret_prefix: OCI2_
     env:
       STACK_ID: ${{ matrix.stack }}

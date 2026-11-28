@@ -16,8 +16,8 @@ Update it when something changes.
 - On 22 Nov both accounts reported `OUT_OF_HOST_CAPACITY` for A1 at 2 / 12 and
   1 / 6 (checked in Oracle Cloud Shell). Neither region offers A2 or A4, so the
   "create A2, then change to A1" trick does not work here.
-- A second account in Milan is being set up. The workflow tries it as soon as
-  its stack OCID and secrets exist.
+- A second account in Milan was set up on 28 Nov (network, stack, API key and
+  GitHub secrets, done by Tommi). The workflow tries both accounts.
 - When a server is created, the workflow opens an issue titled
   "Polku BRouter server created" with the address.
 
@@ -27,9 +27,9 @@ Update it when something changes.
 |---|---|---|
 | Account (tenancy) | `tommicontursi`, home region `eu-stockholm-1` | `polku`, home region `eu-milan-1`, AD `TLLW:EU-MILAN-1-AD-1` |
 | Created | 30 Oct 2026 (trial ends about 29 Nov) | 22 Nov 2026 (trial ends about 22 Dec) |
-| Network | VCN `polku-vcn`, subnet `public subnet-polku-vcn` | not yet |
-| Open ports | TCP 22, 80, 443 (default security list of `polku-vcn`) | not yet |
-| Resource Manager stack | `polku-brouter`, OCID `ocid1.ormstack.oc1.eu-stockholm-1.amaaaaaa77nokliaa6sixcsvscqg3iunqanhjxdngycopqfdt2hxewsqsxaq` | not yet |
+| Network | VCN `polku-vcn`, subnet `public subnet-polku-vcn` | VCN `polku-vcn`, subnet `public subnet-polku-vcn` |
+| Open ports | TCP 22, 80, 443 (default security list of `polku-vcn`) | TCP 22, 80, 443 (reported, not checked) |
+| Resource Manager stack | `polku-brouter`, OCID `ocid1.ormstack.oc1.eu-stockholm-1.amaaaaaa77nokliaa6sixcsvscqg3iunqanhjxdngycopqfdt2hxewsqsxaq` | OCID `ocid1.ormstack.oc1.eu-milan-1.amaaaaaarhdwp5yaii7dyly2wipugoa5o657uuj7sanwqsbz4x76t77qcbaa` |
 
 Always Free resources can only be created in each account's home region.
 
@@ -74,7 +74,7 @@ skipped with a warning.
 Repository secrets for the Stockholm account: `OCI_USER_OCID`, `OCI_FINGERPRINT`,
 `OCI_TENANCY_OCID`, `OCI_PRIVATE_KEY` (the private .pem of an Oracle API key).
 For the Milan account: the same names with the prefix `OCI2_` (for example
-`OCI2_USER_OCID`). The Milan stack OCID goes into the matrix in the workflow file.
+`OCI2_USER_OCID`). The stack OCIDs are in the matrix in the workflow file.
 
 GitHub's own schedule is unreliable (runs are often hours late or skipped),
 which is why the workflow loops inside the job instead of relying on cron alone.
