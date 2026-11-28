@@ -1,14 +1,17 @@
 name: Create Polku BRouter server
 
-# Oracle often has no free Ampere capacity in Stockholm. This asks Oracle's
-# capacity report every minute and retries the polku-brouter stack at once when
-# the report says AVAILABLE, and about every 5 minutes anyway (the report may be
-# wrong for Always Free). When the server exists it just checks and exits.
-# A new issue in this repo means the server was created.
+# Oracle often has no free Ampere capacity. This tries two Oracle accounts at the
+# same time (Stockholm and Milan), one job each. Each job asks Oracle's capacity
+# report every minute and retries its polku-brouter stack at once when the report
+# says AVAILABLE, and about every 5 minutes anyway (the report may be wrong for
+# Always Free). Both jobs stop when either account has a server, so we get only
+# one. A new issue in this repo means the server was created.
 #
 # GitHub drops most scheduled runs (about 2 in 7 hours for */5), so the cadence
 # lives in a loop inside the job. The cron only starts a new loop after the
 # previous one ends; the concurrency group queues it until then.
+#
+# A job is skipped (with a warning) when its account has no stack OCID or secrets.
 
 on:
   schedule:
@@ -24,23 +27,53 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  STACK_ID: ocid1.ormstack.oc1.eu-stockholm-1.amaaaaaa77nokliaa6sixcsvscqg3iunqanhjxdngycopqfdt2hxewsqsxaq
   OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
 
 jobs:
   apply:
+    name: apply (${{ matrix.account }})
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - account: stockholm
+            region: eu-stockholm-1
+            stack: ocid1.ormstack.oc1.eu-stockholm-1.amaaaaaa77nokliaa6sixcsvscqg3iunqanhjxdngycopqfdt2hxewsqsxaq
+            secret_prefix: OCI_
+          - account: milan
+            region: eu-milan-1
+            stack: ocid1.ormstack.oc1.eu-milan-1.amaaaaaarhdwp5yaii7dyly2wipugoa5o657uuj7sanwqsbz4x76t77qcbaa
+            secret_prefix: OCI2_
+    env:
+      STACK_ID: ${{ matrix.stack }}
     steps:
+      - name: Check that this account is set up
+        id: ready
+        env:
+          OCI_USER: ${{ secrets[format('{0}USER_OCID', matrix.secret_prefix)] }}
+          OCI_FINGERPRINT: ${{ secrets[format('{0}FINGERPRINT', matrix.secret_prefix)] }}
+          OCI_TENANCY: ${{ secrets[format('{0}TENANCY_OCID', matrix.secret_prefix)] }}
+          OCI_KEY: ${{ secrets[format('{0}PRIVATE_KEY', matrix.secret_prefix)] }}
+        run: |
+          if [ -n "$STACK_ID" ] && [ -n "$OCI_USER" ] && [ -n "$OCI_FINGERPRINT" ] && [ -n "$OCI_TENANCY" ] && [ -n "$OCI_KEY" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Skipping ${{ matrix.account }}: its stack OCID or secrets are missing."
+          fi
+
       - name: Install OCI CLI
+        if: steps.ready.outputs.ok == 'true'
         run: pip install --quiet oci-cli
 
       - name: Configure OCI CLI
+        if: steps.ready.outputs.ok == 'true'
         env:
-          OCI_USER: ${{ secrets.OCI_USER_OCID }}
-          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
-          OCI_TENANCY: ${{ secrets.OCI_TENANCY_OCID }}
-          OCI_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+          OCI_USER: ${{ secrets[format('{0}USER_OCID', matrix.secret_prefix)] }}
+          OCI_FINGERPRINT: ${{ secrets[format('{0}FINGERPRINT', matrix.secret_prefix)] }}
+          OCI_TENANCY: ${{ secrets[format('{0}TENANCY_OCID', matrix.secret_prefix)] }}
+          OCI_KEY: ${{ secrets[format('{0}PRIVATE_KEY', matrix.secret_prefix)] }}
         run: |
           mkdir -p ~/.oci
           printf '%s\n' "$OCI_KEY" > ~/.oci/key.pem
@@ -50,7 +83,7 @@ jobs:
           user=$OCI_USER
           fingerprint=$OCI_FINGERPRINT
           tenancy=$OCI_TENANCY
-          region=eu-stockholm-1
+          region=${{ matrix.region }}
           key_file=$HOME/.oci/key.pem
           CFG
           chmod 600 ~/.oci/config
@@ -58,8 +91,9 @@ jobs:
           oci iam region list > /dev/null
 
       - name: Retry the stack until the server exists
+        if: steps.ready.outputs.ok == 'true'
         env:
-          OCI_TENANCY: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_TENANCY: ${{ secrets[format('{0}TENANCY_OCID', matrix.secret_prefix)] }}
           GH_TOKEN: ${{ github.token }}
         run: |
           # The capacity report must ask for the same size as the stack, so read it from the stack variables
@@ -80,6 +114,11 @@ jobs:
 
             if [ "$cap" = "AVAILABLE" ] || [ $((SECONDS - last)) -ge 300 ]; then
               last=$SECONDS
+              # Only one server in total: stop if the other account already made one
+              if [ "$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search 'in:title "Polku BRouter server created"' --json number --jq length)" -gt 0 ] 2>/dev/null; then
+                echo "A server already exists (issue found). Stopping." | tee -a "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
               n=$(oci compute instance list --compartment-id "$OCI_TENANCY" --display-name polku-brouter --all \
                   | jq '[.data[]? | select(."lifecycle-state" != "TERMINATED")] | length')
               if [ "${n:-0}" -gt 0 ]; then
@@ -99,7 +138,7 @@ jobs:
                       | jq -r '.outputs.brouter_url.value')
                 echo "Server created: $url" | tee -a "$GITHUB_STEP_SUMMARY"
                 gh issue create --repo "$GITHUB_REPOSITORY" --title "Polku BRouter server created" \
-                  --body "Oracle created the server. BRouter address (ready about 10 minutes after creation): $url"
+                  --body "Oracle created the server in the ${{ matrix.account }} account (${{ matrix.region }}). BRouter address (ready about 10 minutes after creation): $url"
                 exit 0
               fi
 
