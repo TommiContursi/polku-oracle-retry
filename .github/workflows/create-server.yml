@@ -2,7 +2,7 @@ name: Create Polku BRouter server
 
 # Oracle often has no free Ampere capacity. This tries two Oracle accounts at the
 # same time (Stockholm and Milan), one job each. Each job asks Oracle's capacity
-# report every 5 minutes and retries its polku-brouter stack at once when the
+# report every minute and retries its polku-brouter stack at once when the
 # report says AVAILABLE, and every 15 minutes anyway (the report may be wrong for
 # Always Free). Both jobs stop when either account has a server, so we get only
 # one. A new issue in this repo means the server was created.
@@ -146,7 +146,7 @@ jobs:
 
               echo "No server yet (job state: $state)." | tee -a "$GITHUB_STEP_SUMMARY"
             fi
-            wait=$((start + 300 - SECONDS))
+            wait=$((start + 60 - SECONDS))
             [ "$wait" -le 0 ] || sleep "$wait"
           done
 
